@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لقطة</title>
+<style>
+:root{--bg:#eef6f1;--card:#fff;--ink:#0d3b30;--line:#cbe0d5;--acc:#08735a;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1f19;--card:#122e25;--ink:#e6f5ee;--line:#24493c;--acc:#4fd6ac;--on:#062018}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Tahoma,sans-serif}
+main{max-width:460px;margin:auto;padding:12px 12px 100px}h1{color:var(--acc);margin:4px;border-bottom:4px solid #ffc445}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:16px 0;overflow-wrap:anywhere}
+article img{width:100%;border-radius:6px;display:block}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:5px 0}
+button{background:none;border:0;padding:6px 10px;cursor:pointer}
+.go{background:var(--acc);color:var(--on);border-radius:10px}
+.row{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.on{background:var(--acc);color:var(--on);border-radius:99px}
+nav{position:fixed;bottom:10px;left:12px;right:12px;max-width:436px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:99px;display:flex;padding:6px}
+nav button{flex:1;font-size:22px}
+</style>
+</head>
+<body>
+<main id="app">جارٍ التحميل…</main>
+<nav id="nav" hidden><button data-tab="home" aria-label="الرئيسية">⌂</button><button data-tab="add" aria-label="نشر">＋</button><button data-tab="me" aria-label="ملفي">☺</button></nav>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,signOut} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {getFirestore,collection,doc,addDoc,setDoc,getDoc,getDocs,updateDoc,deleteDoc,query,orderBy,limit,onSnapshot,arrayUnion,arrayRemove,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+const fb=initializeApp({apiKey:"AIzaSyDBAKU223eAZ3-r8MOGFeHdiF6z-d3oECE",authDomain:"laqta-7e58b.firebaseapp.com",projectId:"laqta-7e58b",storageBucket:"laqta-7e58b.firebasestorage.app",messagingSenderId:"228758676601",appId:"1:228758676601:web:037f89dd03c317c8d0e0a8"});
+const auth=getAuth(fb),db=getFirestore(fb);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const kinds={city:'مدينتي',fun:'اهتماماتي',fam:'العائلة',eid:'المناسبات'};
+let user=null,me={name:'',bio:'',blocked:[]},posts=[],tab='home',kind='',img='',stop=null;
+const fail=e=>alert('لم تنجح العملية: '+(e.code||e.message));
+
+function login(){
+$('nav').hidden=true;
+$('app').innerHTML=`<h1>لقطة</h1><input id="name" placeholder="اسمك (للحساب الجديد)" maxlength="30"><input id="email" type="email" placeholder="البريد الإلكتروني"><input id="pass" type="password" placeholder="كلمة المرور (6 أحرف على الأقل)"><div class="row"><button class="go" data-do="in">دخول</button><button class="go" data-do="up">حساب جديد</button><button data-do="reset">نسيت كلمة المرور</button></div>`;
+}
+const card=p=>`<article><b>${esc(p.name)}</b> <small>${esc(kinds[p.kind])}</small>
+<img src="${String(p.img).startsWith('data:image/')?esc(p.img):''}" alt="${esc(p.caption)}">
+<div class="row"><button data-do="like" data-id="${p.id}">${p.likes.includes(user.uid)?'♥':'♡'} ${p.likes.length}</button><button data-do="comments" data-id="${p.id}">التعليقات</button>${p.uid===user.uid?`<button data-do="del" data-id="${p.id}">حذف</button>`:`<button data-do="report" data-id="${p.id}">إبلاغ</button><button data-do="block" data-id="${p.id}">حظر</button>`}</div>
+<div>${esc(p.caption)}</div><div id="c-${p.id}"></div></article>`;
+
+function draw(){
+$('nav').hidden=false;
+if(tab==='home')$('app').innerHTML='<h1>لقطة</h1><div class="row">'+[['','الكل'],...Object.entries(kinds)].map(([k,n])=>`<button data-kind="${k}" class="${k===kind?'on':''}">${n}</button>`).join('')+'</div>'+(posts.filter(p=>(!kind||p.kind===kind)&&!me.blocked.includes(p.uid)).map(card).join('')||'<p>لا توجد منشورات بعد. اضغط ＋ وكن الأول.</p>');
+if(tab==='add'){img='';$('app').innerHTML=`<h1>منشور جديد</h1><input type="file" id="file" accept="image/*"><input id="cap" placeholder="اكتب وصفًا" maxlength="500"><select id="kind">${Object.entries(kinds).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select><p>كل المنشورات يراها جميع المسجلين، حتى قسم العائلة.</p><button class="go" data-do="post">نشر</button>`}
+if(tab==='me')$('app').innerHTML=`<h1>ملفي</h1><input id="name" value="${esc(me.name)}" maxlength="30"><input id="bio" value="${esc(me.bio)}" placeholder="نبذة عنك" maxlength="120"><div class="row"><button class="go" data-do="save">حفظ</button><button data-do="out">تسجيل الخروج</button></div>`+posts.filter(p=>p.uid===user.uid).map(card).join('');
+}
+const saveMe=()=>setDoc(doc(db,'users',user.uid),me);
+
+onAuthStateChanged(auth,async u=>{
+user=u;if(stop){stop();stop=null}
+if(!u){posts=[];me={name:'',bio:'',blocked:[]};login();return}
+try{const s=await getDoc(doc(db,'users',u.uid));if(s.exists())me={...me,...s.data()};else me.name=me.name||u.email.split('@')[0]}catch(e){fail(e)}
+tab='home';draw();
+stop=onSnapshot(query(collection(db,'posts'),orderBy('createdAt','desc'),limit(30)),s=>{posts=s.docs.map(d=>({likes:[],...d.data(),id:d.id}));if(tab==='home')draw()},fail);
+});
+
+async function comments(id){
+const s=await getDocs(query(collection(db,'posts',id,'comments'),orderBy('createdAt'),limit(50)));
+$('c-'+id).innerHTML=s.docs.map(d=>d.data()).filter(c=>!me.blocked.includes(c.uid)).map(c=>`<div><b>${esc(c.name)}</b> ${esc(c.text)}</div>`).join('')+`<input id="t-${id}" placeholder="أضف تعليقًا" maxlength="300"><button class="go" data-do="send" data-id="${id}">إرسال</button>`;
+}
+
+document.addEventListener('change',e=>{
+if(e.target.id!=='file'||!e.target.files[0])return;
+const url=URL.createObjectURL(e.target.files[0]),m=new Image();
+m.onload=()=>{let size=900,c=document.createElement('canvas');
+do{const r=Math.min(1,size/Math.max(m.width,m.height));c.width=m.width*r;c.height=m.height*r;c.getContext('2d').drawImage(m,0,0,c.width,c.height);img=c.toDataURL('image/jpeg',.7);size-=100}while(img.length>300000&&size>200);
+URL.revokeObjectURL(url)};
+m.src=url;
+});
+
+document.addEventListener('click',async e=>{
+const b=e.target.closest('button');if(!b)return;
+const {tab:t,kind:k,do:act,id}=b.dataset;
+if(t){tab=t;draw();return}
+if(k!==undefined){kind=k;draw();return}
+const p=posts.find(x=>x.id===id),v=i=>$(i).value.trim();
+b.disabled=true;
+try{
+if(act==='in')await signInWithEmailAndPassword(auth,v('email'),$('pass').value);
+if(act==='up'){if(!v('name'))alert('اكتب اسمك أولًا');else{me.name=v('name');const r=await createUserWithEmailAndPassword(auth,v('email'),$('pass').value);await setDoc(doc(db,'users',r.user.uid),me)}}
+if(act==='reset'){await sendPasswordResetEmail(auth,v('email'));alert('تفقد بريدك')}
+if(act==='out')await signOut(auth);
+if(act==='save'){me.name=v('name')||me.name;me.bio=v('bio');await saveMe();alert('تم الحفظ')}
+if(act==='post'){if(!img)alert('اختر صورة وانتظر لحظة');else{await addDoc(collection(db,'posts'),{uid:user.uid,name:me.name,kind:v('kind'),caption:v('cap'),img,likes:[],createdAt:serverTimestamp()});tab='home';draw()}}
+if(act==='like')await updateDoc(doc(db,'posts',id),{likes:p.likes.includes(user.uid)?arrayRemove(user.uid):arrayUnion(user.uid)});
+if(act==='comments')await comments(id);
+if(act==='send'&&v('t-'+id)){await addDoc(collection(db,'posts',id,'comments'),{uid:user.uid,name:me.name,text:v('t-'+id),createdAt:serverTimestamp()});await comments(id)}
+if(act==='del'&&confirm('حذف المنشور؟')){await deleteDoc(doc(db,'posts',id));draw()}
+if(act==='report'){await addDoc(collection(db,'reports'),{post:id,by:user.uid,at:serverTimestamp()});alert('وصلنا البلاغ')}
+if(act==='block'&&confirm('حظر هذا المستخدم؟')){me.blocked.push(p.uid);await saveMe();draw()}
+}catch(err){fail(err)}
+b.disabled=false;
+});
+</script>
+</body>
+</html>
