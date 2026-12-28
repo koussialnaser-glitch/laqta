@@ -34,7 +34,13 @@ const auth=getAuth(fb),db=getFirestore(fb);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const kinds={city:'مدينتي',fun:'اهتماماتي',fam:'العائلة',eid:'المناسبات'};
-let user=null,me={name:'',bio:'',blocked:[]},posts=[],tab='home',kind='',img='',stop=null;
+let user=null,me={name:'',bio:'',blocked:[]},posts=[],tab='home',kind='',img='',stop=null,size=10;
+// يشترك في أحدث المنشورات بعدد size
+function watch(){
+const old=stop;
+stop=onSnapshot(query(collection(db,'posts'),orderBy('createdAt','desc'),limit(size)),s=>{posts=s.docs.map(d=>({likes:[],...d.data(),id:d.id}));if(tab==='home')draw()},fail);
+if(old)old();
+}
 const fail=e=>alert('لم تنجح العملية: '+(e.code||e.message));
 
 function login(){
@@ -48,7 +54,7 @@ const card=p=>`<article><b>${esc(p.name)}</b> <small>${esc(kinds[p.kind])}</smal
 
 function draw(){
 $('nav').hidden=false;
-if(tab==='home')$('app').innerHTML='<h1>لقطة</h1><div class="row">'+[['','الكل'],...Object.entries(kinds)].map(([k,n])=>`<button data-kind="${k}" class="${k===kind?'on':''}">${n}</button>`).join('')+'</div>'+(posts.filter(p=>(!kind||p.kind===kind)&&!me.blocked.includes(p.uid)).map(card).join('')||'<p>لا توجد منشورات بعد. اضغط ＋ وكن الأول.</p>');
+if(tab==='home')$('app').innerHTML='<h1>لقطة</h1><div class="row">'+[['','الكل'],...Object.entries(kinds)].map(([k,n])=>`<button data-kind="${k}" class="${k===kind?'on':''}">${n}</button>`).join('')+'</div>'+(posts.filter(p=>(!kind||p.kind===kind)&&!me.blocked.includes(p.uid)).map(card).join('')||(posts.length<size?'<p>لا توجد منشورات بعد. اضغط ＋ وكن الأول.</p>':'<p>لا شيء هنا بين أحدث المنشورات.</p>'))+(posts.length>=size?'<button class="go" data-do="more">عرض المزيد</button>':'');
 if(tab==='add'){img='';$('app').innerHTML=`<h1>منشور جديد</h1><input type="file" id="file" accept="image/*"><input id="cap" placeholder="اكتب وصفًا" maxlength="500"><select id="kind">${Object.entries(kinds).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select><p>كل المنشورات يراها جميع المسجلين، حتى قسم العائلة.</p><button class="go" data-do="post">نشر</button>`}
 if(tab==='me')$('app').innerHTML=`<h1>ملفي</h1><input id="name" value="${esc(me.name)}" maxlength="30"><input id="bio" value="${esc(me.bio)}" placeholder="نبذة عنك" maxlength="120"><div class="row"><button class="go" data-do="save">حفظ</button><button data-do="out">تسجيل الخروج</button></div>`+posts.filter(p=>p.uid===user.uid).map(card).join('');
 }
@@ -59,7 +65,7 @@ user=u;if(stop){stop();stop=null}
 if(!u){posts=[];me={name:'',bio:'',blocked:[]};login();return}
 try{const s=await getDoc(doc(db,'users',u.uid));if(s.exists())me={...me,...s.data()};else me.name=me.name||u.email.split('@')[0]}catch(e){fail(e)}
 tab='home';draw();
-stop=onSnapshot(query(collection(db,'posts'),orderBy('createdAt','desc'),limit(30)),s=>{posts=s.docs.map(d=>({likes:[],...d.data(),id:d.id}));if(tab==='home')draw()},fail);
+size=10;watch();
 });
 
 async function comments(id){
@@ -84,6 +90,7 @@ if(k!==undefined){kind=k;draw();return}
 const p=posts.find(x=>x.id===id),v=i=>$(i).value.trim();
 b.disabled=true;
 try{
+if(act==='more'){size+=10;watch()}
 if(act==='in')await signInWithEmailAndPassword(auth,v('email'),$('pass').value);
 if(act==='up'){if(!v('name'))alert('اكتب اسمك أولًا');else{me.name=v('name');const r=await createUserWithEmailAndPassword(auth,v('email'),$('pass').value);await setDoc(doc(db,'users',r.user.uid),me)}}
 if(act==='reset'){await sendPasswordResetEmail(auth,v('email'));alert('تفقد بريدك')}
